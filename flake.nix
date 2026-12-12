@@ -83,10 +83,43 @@
           ];
         };
       in {
-        # checks = {
-        #   # Run `nix flake check .` to verify that your config is not broken
-        #   default = nvfLib.check.mkTestDerivationFromNixvimModule nixvimModule;
-        # };
+        # `nix flake check` runs these, plus `treefmt` from treefmt-nix.
+        checks = {
+          # The configured neovim, as `nix run .` starts it.
+          package = self'.packages.default;
+
+          # `nvim --headless +qa` exits 0 and prints nothing on stderr, so
+          # the config loads without errors.
+          nvim-startup =
+            pkgs.runCommand "nvim-startup" {
+              nativeBuildInputs = [self'.packages.default];
+            } ''
+              export HOME=$TMPDIR XDG_CONFIG_HOME=$TMPDIR/config \
+                XDG_DATA_HOME=$TMPDIR/data XDG_STATE_HOME=$TMPDIR/state \
+                XDG_CACHE_HOME=$TMPDIR/cache
+              nvim --headless +qa 2> stderr
+              if [ -s stderr ]; then
+                cat stderr >&2
+                echo >&2
+                echo "nvim wrote the above to stderr on startup" >&2
+                exit 1
+              fi
+              touch $out
+            '';
+
+          # `statix check`, the lint `just check` runs.
+          statix =
+            pkgs.runCommand "statix" {
+              nativeBuildInputs = [pkgs.statix];
+              src = pkgs.lib.fileset.toSource {
+                root = ./.;
+                fileset = pkgs.lib.fileset.fileFilter (file: file.hasExt "nix") ./.;
+              };
+            } ''
+              statix check $src
+              touch $out
+            '';
+        };
 
         packages = {
           # Lets you run `nix run .` to start nixvim
